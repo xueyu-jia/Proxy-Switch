@@ -1,0 +1,15 @@
+{
+  "name": "proxy-switch",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local OpenAI-compatible API gateway with per-channel provider switching.",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

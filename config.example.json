@@ -1,0 +1,34 @@
+{
+  "admin": {
+    "host": "127.0.0.1",
+    "port": 7090
+  },
+  "providers": [
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "baseUrl": "https://api.openai.com/v1",
+      "apiKey": "sk-...",
+      "enabled": true
+    }
+  ],
+  "channels": [
+    {
+      "id": "app-a",
+      "name": "App A",
+      "listenHost": "127.0.0.1",
+      "listenPort": 7001,
+      "activeProviderId": "openai",
+      "enabled": true
+    }
+  ],
+  "channelProviderConfigs": [
+    {
+      "channelId": "app-a",
+      "providerId": "openai",
+      "modelMap": {
+        "gpt-4o": "provider-specific-model"
+      }
+    }
+  ]
+}
