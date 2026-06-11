@@ -3,6 +3,11 @@
 let appState = null;
 let editingProviderId = "";
 let editingChannelId = "";
+const formDrafts = {
+  provider: null,
+  channel: null,
+  mapping: null
+};
 
 const tabs = document.querySelectorAll(".tab");
 const panels = document.querySelectorAll(".panel");
@@ -24,9 +29,11 @@ loadState();
 setInterval(loadState, 10000);
 
 async function loadState() {
+  const focusState = captureFocus();
   try {
     appState = await api("/admin/state");
     render();
+    restoreFocus(focusState);
   } catch (error) {
     showMessage(error.message, true);
   }
@@ -131,15 +138,15 @@ function renderProviders() {
 
       <div class="card">
         <h2>${provider ? "编辑源" : "新增源"}</h2>
-        <form id="providerForm" class="form">
+        <form id="providerForm" class="form" autocomplete="off">
           <label>名称
-            <input name="name" required value="${escapeAttribute(provider?.name || "")}">
+            <input name="name" required autocomplete="off" value="${escapeAttribute(provider?.name || "")}">
           </label>
           <label>Base URL
-            <input name="baseUrl" required placeholder="https://api.openai.com/v1" value="${escapeAttribute(provider?.baseUrl || "")}">
+            <input name="baseUrl" required autocomplete="off" placeholder="https://api.openai.com/v1" value="${escapeAttribute(provider?.baseUrl || "")}">
           </label>
           <label>API Key
-            <input name="apiKey" type="password" placeholder="${provider?.hasApiKey ? "留空则保持不变" : "sk-..."}">
+            <input name="apiKey" type="password" autocomplete="new-password" placeholder="${provider?.hasApiKey ? "留空则保持不变" : "sk-..."}">
           </label>
           <label>
             <span><input name="enabled" type="checkbox" ${provider?.enabled === false ? "" : "checked"}> 启用</span>
@@ -153,13 +160,18 @@ function renderProviders() {
     </div>
   `;
 
-  root.querySelector("#providerForm").addEventListener("submit", saveProvider);
+  const providerForm = root.querySelector("#providerForm");
+  restoreDraft(providerForm, "provider", editingProviderId || "new");
+  bindDraft(providerForm, "provider", editingProviderId || "new");
+  providerForm.addEventListener("submit", saveProvider);
   root.querySelector("#cancelProviderEdit")?.addEventListener("click", () => {
+    clearDraft("provider");
     editingProviderId = "";
     renderProviders();
   });
   root.querySelectorAll("[data-edit-provider]").forEach((button) => {
     button.addEventListener("click", () => {
+      clearDraft("provider");
       editingProviderId = button.dataset.editProvider;
       renderProviders();
     });
@@ -215,6 +227,7 @@ async function saveProvider(event) {
     method: editingProviderId ? "PUT" : "POST",
     body: payload
   });
+  clearDraft("provider");
   editingProviderId = "";
   showMessage("源已保存");
   await loadState();
@@ -247,16 +260,16 @@ function renderChannels() {
 
       <div class="card">
         <h2>${channel ? "编辑渠道" : "新增渠道"}</h2>
-        <form id="channelForm" class="form">
+        <form id="channelForm" class="form" autocomplete="off">
           <label>名称
-            <input name="name" required value="${escapeAttribute(channel?.name || "")}">
+            <input name="name" required autocomplete="off" value="${escapeAttribute(channel?.name || "")}">
           </label>
           <div class="row">
             <label>Host
-              <input name="listenHost" required value="${escapeAttribute(channel?.listenHost || "127.0.0.1")}">
+              <input name="listenHost" required autocomplete="off" value="${escapeAttribute(channel?.listenHost || "127.0.0.1")}">
             </label>
             <label>Port
-              <input name="listenPort" type="number" min="1" max="65535" required value="${escapeAttribute(channel?.listenPort || nextPort())}">
+              <input name="listenPort" type="number" min="1" max="65535" required autocomplete="off" value="${escapeAttribute(channel?.listenPort || nextPort())}">
             </label>
           </div>
           <label>当前源
@@ -277,13 +290,18 @@ function renderChannels() {
     </div>
   `;
 
-  root.querySelector("#channelForm").addEventListener("submit", saveChannel);
+  const channelForm = root.querySelector("#channelForm");
+  restoreDraft(channelForm, "channel", editingChannelId || "new");
+  bindDraft(channelForm, "channel", editingChannelId || "new");
+  channelForm.addEventListener("submit", saveChannel);
   root.querySelector("#cancelChannelEdit")?.addEventListener("click", () => {
+    clearDraft("channel");
     editingChannelId = "";
     renderChannels();
   });
   root.querySelectorAll("[data-edit-channel]").forEach((button) => {
     button.addEventListener("click", () => {
+      clearDraft("channel");
       editingChannelId = button.dataset.editChannel;
       renderChannels();
     });
@@ -332,6 +350,7 @@ async function saveChannel(event) {
     method: editingChannelId ? "PUT" : "POST",
     body: payload
   });
+  clearDraft("channel");
   editingChannelId = "";
   showMessage("渠道已保存");
   await loadState();
@@ -344,7 +363,7 @@ function renderMapping() {
   root.innerHTML = `
     <div class="card">
       <h2>Model Mapping</h2>
-      <form id="mappingForm" class="form">
+      <form id="mappingForm" class="form" autocomplete="off">
         <div class="row">
           <label>渠道
             <select name="channelId">
@@ -358,7 +377,7 @@ function renderMapping() {
           </label>
         </div>
         <label>映射规则
-          <textarea name="modelMap" placeholder="客户端模型名 = 上游模型名"></textarea>
+          <textarea name="modelMap" autocomplete="off" placeholder="客户端模型名 = 上游模型名"></textarea>
         </label>
         <div class="actions">
           <button type="submit">保存映射</button>
@@ -374,6 +393,7 @@ function renderMapping() {
   const textarea = form.elements.modelMap;
 
   const sync = () => {
+    clearDraft("mapping");
     textarea.value = modelMapToText(findMapping(channelSelect.value, providerSelect.value)?.modelMap || {});
   };
 
@@ -389,10 +409,13 @@ function renderMapping() {
       method: "PUT",
       body: { modelMap: textToModelMap(textarea.value) }
     });
+    clearDraft("mapping");
     showMessage("模型映射已保存");
     await loadState();
   });
   sync();
+  restoreDraft(form, "mapping", mappingContext(form));
+  bindDraft(form, "mapping", () => mappingContext(form));
 }
 
 function renderLogs() {
@@ -502,6 +525,106 @@ function showMessage(text, isError = false) {
   message.classList.toggle("error", isError);
   message.classList.remove("hidden");
   setTimeout(() => message.classList.add("hidden"), 4000);
+}
+
+function bindDraft(form, key, context) {
+  form.setAttribute("autocomplete", "off");
+  form.querySelectorAll("input, textarea, select").forEach((field) => {
+    field.setAttribute("autocomplete", "off");
+  });
+
+  const save = () => {
+    formDrafts[key] = {
+      context: resolveContext(context),
+      fields: snapshotForm(form)
+    };
+  };
+
+  form.addEventListener("input", save);
+  form.addEventListener("change", save);
+}
+
+function resolveContext(context) {
+  return typeof context === "function" ? context() : context;
+}
+
+function restoreDraft(form, key, context) {
+  const draft = formDrafts[key];
+  if (!draft || draft.context !== context) {
+    return;
+  }
+
+  for (const [name, value] of Object.entries(draft.fields)) {
+    const field = form.elements[name];
+    if (!field) {
+      continue;
+    }
+    if (field.type === "checkbox") {
+      field.checked = value === true;
+    } else {
+      field.value = value;
+    }
+  }
+}
+
+function clearDraft(key) {
+  formDrafts[key] = null;
+}
+
+function snapshotForm(form) {
+  const fields = {};
+  for (const field of form.querySelectorAll("input, textarea, select")) {
+    if (!field.name) {
+      continue;
+    }
+    fields[field.name] = field.type === "checkbox" ? field.checked : field.value;
+  }
+  return fields;
+}
+
+function mappingContext(form) {
+  return `${form.elements.channelId.value}:${form.elements.providerId.value}`;
+}
+
+function captureFocus() {
+  const field = document.activeElement;
+  if (!field || !field.matches?.("input, textarea, select")) {
+    return null;
+  }
+
+  const form = field.closest("form");
+  if (!form?.id || !field.name) {
+    return null;
+  }
+
+  return {
+    formId: form.id,
+    name: field.name,
+    selectionStart: typeof field.selectionStart === "number" ? field.selectionStart : null,
+    selectionEnd: typeof field.selectionEnd === "number" ? field.selectionEnd : null
+  };
+}
+
+function restoreFocus(focusState) {
+  if (!focusState) {
+    return;
+  }
+
+  const form = document.getElementById(focusState.formId);
+  const field = form?.elements[focusState.name];
+  if (!field || typeof field.focus !== "function") {
+    return;
+  }
+
+  field.focus({ preventScroll: true });
+  if (
+    typeof field.setSelectionRange === "function" &&
+    focusState.selectionStart !== null &&
+    focusState.selectionEnd !== null
+  ) {
+    const end = String(field.value || "").length;
+    field.setSelectionRange(Math.min(focusState.selectionStart, end), Math.min(focusState.selectionEnd, end));
+  }
 }
 
 function escapeHtml(value) {
