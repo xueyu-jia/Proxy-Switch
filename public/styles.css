@@ -101,6 +101,12 @@ label {
   margin-bottom: 18px;
 }
 
+.topbar-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
 .topbar h1 {
   margin: 0;
   font-size: 28px;
@@ -184,6 +190,12 @@ label {
   letter-spacing: 0;
 }
 
+.card h4 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  letter-spacing: 0;
+}
+
 .form {
   display: grid;
   gap: 12px;
@@ -200,6 +212,35 @@ label {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+.proxy-dialog {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0;
+  width: min(560px, calc(100vw - 24px));
+  box-shadow: 0 16px 40px rgba(24, 32, 42, 0.18);
+}
+
+.proxy-dialog::backdrop {
+  background: rgba(24, 32, 42, 0.35);
+}
+
+.proxy-dialog .form {
+  padding: 16px;
+}
+
+.dialog-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+.dialog-head h2 {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: 0;
 }
 
 .table-wrap {

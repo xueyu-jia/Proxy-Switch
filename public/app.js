@@ -12,6 +12,9 @@ const formDrafts = {
 const tabs = document.querySelectorAll(".tab");
 const panels = document.querySelectorAll(".panel");
 const message = document.querySelector("#message");
+const proxyDialog = document.querySelector("#proxyDialog");
+const proxySettingsButton = document.querySelector("#proxySettingsButton");
+const closeProxyDialogButton = document.querySelector("#closeProxyDialog");
 const refreshButton = document.querySelector("#refreshButton");
 
 tabs.forEach((tab) => {
@@ -25,6 +28,13 @@ tabs.forEach((tab) => {
 });
 
 refreshButton.addEventListener("click", loadState);
+proxySettingsButton.addEventListener("click", openProxyDialog);
+closeProxyDialogButton.addEventListener("click", closeProxyDialog);
+proxyDialog.addEventListener("click", (event) => {
+  if (event.target === proxyDialog) {
+    closeProxyDialog();
+  }
+});
 loadState();
 setInterval(loadState, 10000);
 
@@ -124,13 +134,14 @@ function renderProviders() {
               <tr>
                 <th>名称</th>
                 <th>Base URL</th>
+                <th>Proxy</th>
                 <th>API Key</th>
                 <th>状态</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              ${appState.providers.map(providerRow).join("") || emptyRow(5, "还没有源")}
+              ${appState.providers.map(providerRow).join("") || emptyRow(6, "还没有源")}
             </tbody>
           </table>
         </div>
@@ -150,6 +161,9 @@ function renderProviders() {
           </label>
           <label>
             <span><input name="enabled" type="checkbox" ${provider?.enabled === false ? "" : "checked"}> 启用</span>
+          </label>
+          <label>
+            <span><input name="useProxy" type="checkbox" ${provider?.useProxy ? "checked" : ""}> 使用全局代理</span>
           </label>
           <div class="actions">
             <button type="submit">${provider ? "保存" : "创建"}</button>
@@ -197,6 +211,7 @@ function providerRow(provider) {
     <tr>
       <td>${escapeHtml(provider.name)}</td>
       <td><code>${escapeHtml(provider.baseUrl)}</code></td>
+      <td>${provider.useProxy ? "启用" : "直连"}</td>
       <td>${provider.hasApiKey ? escapeHtml(provider.apiKeyMasked) : "<span class=\"muted\">未配置</span>"}</td>
       <td>${provider.enabled ? "启用" : "禁用"}</td>
       <td>
@@ -216,7 +231,8 @@ async function saveProvider(event) {
   const payload = {
     name: form.get("name"),
     baseUrl: form.get("baseUrl"),
-    enabled: form.get("enabled") === "on"
+    enabled: form.get("enabled") === "on",
+    useProxy: form.get("useProxy") === "on"
   };
   const apiKey = String(form.get("apiKey") || "");
   if (apiKey || !editingProviderId) {
@@ -525,6 +541,46 @@ function showMessage(text, isError = false) {
   message.classList.toggle("error", isError);
   message.classList.remove("hidden");
   setTimeout(() => message.classList.add("hidden"), 4000);
+}
+
+function openProxyDialog() {
+  syncProxyDialog();
+  if (typeof proxyDialog.showModal === "function") {
+    proxyDialog.showModal();
+  } else {
+    proxyDialog.setAttribute("open", "");
+  }
+}
+
+function closeProxyDialog() {
+  if (typeof proxyDialog.close === "function") {
+    proxyDialog.close();
+  } else {
+    proxyDialog.removeAttribute("open");
+  }
+}
+
+function syncProxyDialog() {
+  const form = proxyDialog.querySelector("#proxyForm");
+  if (!form || !appState) {
+    return;
+  }
+
+  form.elements.enabled.checked = Boolean(appState.proxy?.enabled);
+  form.elements.url.value = appState.proxy?.url || "";
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    await api("/admin/proxy", {
+      method: "PUT",
+      body: {
+        enabled: form.elements.enabled.checked,
+        url: form.elements.url.value
+      }
+    });
+    showMessage("代理配置已保存");
+    closeProxyDialog();
+    await loadState();
+  };
 }
 
 function bindDraft(form, key, context) {

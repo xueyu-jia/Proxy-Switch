@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const { Readable } = require("node:stream");
+const { ProxyAgent } = require("undici");
 
 const ROOT = __dirname;
 const CONFIG_PATH = process.env.CONFIG_PATH || path.join(ROOT, "config.json");
@@ -28,7 +29,8 @@ const state = {
   config: loadConfig(),
   channelServers: new Map(),
   channelStatus: new Map(),
-  requestLogs: []
+  requestLogs: [],
+  proxyAgents: new Map()
 };
 
 const adminServer = http.createServer(handleAdminRequest);
@@ -52,6 +54,7 @@ process.on("SIGTERM", shutdown);
 function loadConfig() {
   const fallback = {
     admin: { host: DEFAULT_HOST, port: DEFAULT_ADMIN_PORT },
+    proxy: { enabled: false, url: "" },
     providers: [],
     channels: [],
     channelProviderConfigs: []
@@ -76,11 +79,19 @@ function normalizeConfig(config) {
       host: config.admin?.host || DEFAULT_HOST,
       port: normalizePort(config.admin?.port, DEFAULT_ADMIN_PORT)
     },
+    proxy: normalizeProxy(config.proxy),
     providers: Array.isArray(config.providers) ? config.providers.map(normalizeProvider) : [],
     channels: Array.isArray(config.channels) ? config.channels.map(normalizeChannel) : [],
     channelProviderConfigs: Array.isArray(config.channelProviderConfigs)
       ? config.channelProviderConfigs.map(normalizeChannelProviderConfig)
       : []
+  };
+}
+
+function normalizeProxy(proxy) {
+  return {
+    enabled: proxy?.enabled === true,
+    url: String(proxy?.url || "").trim()
   };
 }
 
@@ -90,7 +101,8 @@ function normalizeProvider(provider) {
     name: String(provider.name || "Provider"),
     baseUrl: String(provider.baseUrl || "").trim(),
     apiKey: String(provider.apiKey || ""),
-    enabled: provider.enabled !== false
+    enabled: provider.enabled !== false,
+    useProxy: provider.useProxy === true
   };
 }
 
@@ -240,7 +252,7 @@ async function handleGatewayRequest(channelId, req, res) {
       fetchOptions.duplex = "half";
     }
 
-    const upstream = await fetch(targetUrl, fetchOptions);
+    const upstream = await fetch(targetUrl, buildUpstreamRequestOptions(provider, fetchOptions));
     log.statusCode = upstream.status;
     writeUpstreamHeaders(res, upstream);
     res.writeHead(upstream.status);
@@ -279,6 +291,24 @@ function buildTargetUrl(baseUrl, requestUrl) {
   base.pathname = normalizePath(combinedPath);
   base.search = incoming.search;
   return base.toString();
+}
+
+function buildUpstreamRequestOptions(provider, options) {
+  if (!state.config.proxy?.enabled || !state.config.proxy?.url || !provider?.useProxy) {
+    return options;
+  }
+
+  return {
+    ...options,
+    dispatcher: getProxyAgent(state.config.proxy.url)
+  };
+}
+
+function getProxyAgent(proxyUrl) {
+  if (!state.proxyAgents.has(proxyUrl)) {
+    state.proxyAgents.set(proxyUrl, new ProxyAgent(proxyUrl));
+  }
+  return state.proxyAgents.get(proxyUrl);
 }
 
 function transformRequestBody(req, body, channelId, providerId) {
@@ -375,6 +405,10 @@ async function handleAdminApi(req, res, requestUrl) {
       return sendJson(res, 200, getPublicState());
     }
 
+    if (requestUrl.pathname === "/admin/proxy") {
+      return await handleProxyApi(req, res);
+    }
+
     if (req.method === "GET" && requestUrl.pathname === "/admin/logs") {
       const limit = Math.min(Number(requestUrl.searchParams.get("limit") || 100), MAX_LOGS);
       return sendJson(res, 200, state.requestLogs.slice(0, limit));
@@ -394,6 +428,23 @@ async function handleAdminApi(req, res, requestUrl) {
   }
 }
 
+async function handleProxyApi(req, res) {
+  if (req.method === "GET") {
+    return sendJson(res, 200, state.config.proxy);
+  }
+
+  if (req.method === "PUT") {
+    const body = await readJson(req);
+    state.config.proxy = normalizeProxy(body);
+    validateProxy(state.config.proxy);
+    state.proxyAgents.clear();
+    saveConfig();
+    return sendJson(res, 200, state.config.proxy);
+  }
+
+  sendJson(res, 405, { error: "Method not allowed" });
+}
+
 async function handleProvidersApi(req, res, parts) {
   const providerId = parts[2];
 
@@ -408,7 +459,8 @@ async function handleProvidersApi(req, res, parts) {
       name: body.name,
       baseUrl: body.baseUrl,
       apiKey: body.apiKey,
-      enabled: body.enabled
+      enabled: body.enabled,
+      useProxy: body.useProxy
     });
     validateProvider(provider);
     state.config.providers.push(provider);
@@ -429,6 +481,7 @@ async function handleProvidersApi(req, res, parts) {
       provider.apiKey = String(body.apiKey || "");
     }
     provider.enabled = body.enabled !== false;
+    provider.useProxy = body.useProxy === true;
     validateProvider(provider);
     saveConfig();
     return sendJson(res, 200, providerToPublic(provider));
@@ -557,7 +610,7 @@ async function testProvider(res, provider) {
     if (provider.apiKey) {
       headers.authorization = `Bearer ${provider.apiKey}`;
     }
-    const response = await fetch(target, { method: "GET", headers });
+    const response = await fetch(target, buildUpstreamRequestOptions(provider, { method: "GET", headers }));
     return sendJson(res, 200, {
       ok: response.ok,
       status: response.status,
@@ -574,6 +627,7 @@ async function testProvider(res, provider) {
 function getPublicState() {
   return {
     admin: state.config.admin,
+    proxy: state.config.proxy,
     providers: state.config.providers.map(providerToPublic),
     channels: state.config.channels,
     channelProviderConfigs: state.config.channelProviderConfigs,
@@ -588,6 +642,7 @@ function providerToPublic(provider) {
     name: provider.name,
     baseUrl: provider.baseUrl,
     enabled: provider.enabled,
+    useProxy: provider.useProxy,
     hasApiKey: Boolean(provider.apiKey),
     apiKeyMasked: provider.apiKey ? maskSecret(provider.apiKey) : ""
   };
@@ -654,6 +709,21 @@ function validateProvider(provider) {
     throw new Error("Provider base URL is required.");
   }
   new URL(provider.baseUrl);
+  if (provider.useProxy && state.config.proxy?.enabled && state.config.proxy?.url) {
+    new URL(state.config.proxy.url);
+  }
+}
+
+function validateProxy(proxy) {
+  if (!proxy.enabled && !proxy.url) {
+    return;
+  }
+  if (proxy.enabled && !proxy.url) {
+    throw new Error("Proxy URL is required when proxy is enabled.");
+  }
+  if (proxy.url) {
+    new URL(proxy.url);
+  }
 }
 
 function validateChannel(channel) {

@@ -13,7 +13,10 @@
           <h1>Proxy-Switch</h1>
           <p>OpenAI-compatible 本地渠道网关</p>
         </div>
-        <button id="refreshButton" class="secondary">刷新</button>
+        <div class="topbar-actions">
+          <button id="proxySettingsButton" class="secondary">代理设置</button>
+          <button id="refreshButton" class="secondary">刷新</button>
+        </div>
       </header>
 
       <nav class="tabs" aria-label="主要页面">
@@ -32,6 +35,24 @@
       <section id="mapping" class="panel"></section>
       <section id="logs" class="panel"></section>
     </main>
+
+    <dialog id="proxyDialog" class="proxy-dialog">
+      <form id="proxyForm" class="form" autocomplete="off" method="dialog">
+        <div class="dialog-head">
+          <h2>Global Proxy</h2>
+          <button type="button" id="closeProxyDialog" class="secondary">关闭</button>
+        </div>
+        <label>
+          <span><input name="enabled" type="checkbox"> 启用全局代理</span>
+        </label>
+        <label>Proxy URL
+          <input name="url" autocomplete="off" placeholder="http://127.0.0.1:7890">
+        </label>
+        <div class="actions">
+          <button type="submit">保存代理</button>
+        </div>
+      </form>
+    </dialog>
 
     <script src="/app.js"></script>
   </body>
