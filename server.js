@@ -372,7 +372,10 @@ function buildUpstreamHeaders(incomingHeaders, apiKey, body) {
 function writeUpstreamHeaders(res, upstream) {
   upstream.headers.forEach((value, name) => {
     const lower = name.toLowerCase();
-    if (HOP_BY_HOP_HEADERS.has(lower) || lower === "content-length") {
+    // Undici's fetch transparently decodes compressed response bodies but keeps
+    // the upstream Content-Encoding header. Forwarding it makes clients decode
+    // the already-decoded stream a second time, which terminates the request.
+    if (HOP_BY_HOP_HEADERS.has(lower) || lower === "content-length" || lower === "content-encoding") {
       return;
     }
     res.setHeader(name, value);
